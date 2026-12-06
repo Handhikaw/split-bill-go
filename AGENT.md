@@ -25,6 +25,9 @@ go build ./... && ./split-bill-go
 - Env yang dipakai: `APP_NAME, APP_PORT, APP_ENV, JWT_SECRET, GOOGLE_CLIENT_ID, CORS_ALLOWED_ORIGINS, DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME`
 - DSN: `internal/config/database.go` (`InitDB`, Postgres, tanpa `sslmode`).
 - CORS: `internal/middleware/cors.go`. Kosong = nonaktif (default, same-origin). Isi `CORS_ALLOWED_ORIGINS` (dipisah koma) kalau frontend beda origin. `*` tidak didukung karena frontend kirim `X-API-Key`.
+  - Produksi: `CORS_ALLOWED_ORIGINS=https://split-kita.handhikaw.web.id` (harus persis, tanpa trailing slash).
+  - Header yang diizinkan: `Content-Type, Authorization, X-API-Key, X-Participant-ID, X-Anonymous-Id`. Kalau frontend memakai header custom baru, **tambahkan di `Access-Control-Allow-Headers`**, kalau tidak preflight diblok browser.
+  - Preflight `OPTIONS` hanya dibalas 204 kalau origin cocok; kalau tidak, jatuh ke 404 Gin.
 - Port: `cmd/api/main.go` pakai `cfg.AppPort`, fallback `8080`. `gin.ReleaseMode` hanya jika `APP_ENV=production`.
 - Deploy Coolify + migrasi DB: lihat `DEPLOY_COOLIFY.md` dan `scripts/`.
 
@@ -129,6 +132,7 @@ DELETE /api/expense/:public_id/:expense_id/item/:item_id
 - **Mark-as-paid** (`settlement_payment`): hibrida — allowed bila `billAccess.Premium` ATAU role actor `PREMIUM`; actor wajib from/to atau owner; bill read-only ditolak. Engine `ApplySettlementPayments` menambah net `from` dan mengurangi net `to` sebelum `GenerateSettlements`; dipakai GetGroup/GetSplit/ListMyBills. Hapus peserta yang punya ledger ditolak 400. Nominal bebas (boleh sebagian); UI minta nominal & catatan.
 - **Multi-payer**: `payment` unik per (expense_id, paid_by); `PUT /api/payments/:public_id` mengganti seluruh payer expense. `GetGroupBill` mengirim `expense.payments` (participant, name, amount) untuk prefill UI.
 - **Export** (`export_service.go`): CSV via `encoding/csv` + BOM, PDF via `github.com/go-pdf/fpdf`. Gate Premium hybrid (bill premium ATAU viewer premium); route pakai `ApiKeyAuthMiddleware`. Tidak ada migration.
+- **Premium** = `users.role = 'PREMIUM'` (case-insensitive, dibaca dinamis dari DB — bukan dari isi token/JWT). Upgrade manual: `UPDATE users SET role='PREMIUM' WHERE email='...'`; rollback ke `'USER'`. `/api/me` menghitung `is_premium` dari role ini, jadi tidak perlu login ulang setelah upgrade.
 - **Free/Premium guardrails** (`internal/service/bill_access.go`): premium = role `PREMIUM` milik `bill.created_by` (dinamis, login saja bukan premium). Group free max 5 peserta & 15 expense; goal free max 5 peserta; split tanpa gate. Expired/closed → read-only untuk Free. `GetGroupBillRs`/`GetSplitBillRs` mengirim `plan`, `read_only`, `viewer_is_premium`, `limits`, `usage`. Guard ada di expense/participant/payment/join/goal service; pesan error 400 dipakai frontend (apiFetch parse envelope).
 - `ListMyBills`: goal mengirim `target_amount` + `collected_amount` (string), `my_net=null`; kind dari `bill.kind`; semua item mengirim `plan`, `read_only`, `expired_at` (badge dashboard).
 - **Kontrak tulis uang**: frontend wajib mengirim string major sesuai scale (`toBackendMajor`), bukan minor-int. `money.FromString` membaca major ("10.50" USD = 1050). Audit data USD/EUR lama ada di `db/audits/`.
@@ -156,7 +160,16 @@ DELETE /api/expense/:public_id/:expense_id/item/:item_id
 - [fixed] `ProcessPayment` terima amount nol/negatif + format salah jadi 500 -> tolak 400 bila tidak positif; format salah jadi 400.
 - [fixed] `settlements: null` di GetGroupBill -> koersi ke `[]`.
 - [fixed] activity log FK violation (`fk_participant`): `X-Participant-ID` ngarang/tidak se-bill lolos ke `activity_logs` -> 200 + error async. Sekarang actor divalidasi (`ExistsByIDAndBillID`, 0 = tanpa header -> skip log) di participant + semua mutasi expense sebelum transaksi; self-delete (keluar grup) log tanpa actor agar tidak langgar FK. `UpsertParticipant` tanpa `is_owner` tadinya panic nil-deref -> default false.
+- [fixed] Preflight `POST /api/auth/anonymous` gagal di browser karena `X-Anonymous-Id` tidak ada di `Access-Control-Allow-Headers` -> ditambahkan (2026-12).
 - [sisa] `engine_test.go` lama seluruhnya dikomentari mati -> digantikan `engine_balance_test.go` (SIMPLE, anti double-count, ghost share, diskon) yang aktif.
+
+## 10b. Operasional (Coolify + DB)
+
+- DB production: Postgres 18 di Coolify, **tanpa public port** (hanya Docker network). Container: `postgresql-database-lx8fhdslrezpr7xnfyvuuypz`.
+- Query cepat: tab **Terminal** resource DB di Coolify, lalu `psql -U splitkita -d splitkita`. Dari host: `docker exec -it <container> psql -U splitkita -d splitkita -c '\dt'`.
+- Backup: `docker exec <container> pg_dump -U splitkita -d splitkita -Fc > splitkita-$(date +%F).dump`.
+- Jangan expose public port DB; kalau butuh GUI, pakai SSH tunnel ke IP container.
+- Frontend & backend di Coolify memakai env runtime; setelah ganti env lakukan **redeploy** (bukan cuma restart).
 
 ## 11. Cara Tambah Fitur (checklist)
 1. Entity di `model/entity/` + DTO di `model/dto/`.
