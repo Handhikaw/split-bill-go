@@ -83,6 +83,8 @@ GET    /api/goal-bills/:public_id/activities
 POST /api/auth/anonymous               # header X-Anonymous-Id: UUID -> {access_token, user_id, role}
 POST /api/auth/google                  # X-API-Key opsional + {id_token} -> {access_token, user_id, name,email,image,role,provider,is_premium}
 GET  /api/me                           # X-API-Key -> profil user
+GET  /api/me/settings                  # X-API-Key -> preferensi (free = default)
+PUT  /api/me/settings                  # X-API-Key, premium-only -> currency default + favorit
 
 # butuh header X-Participant-ID (optional, dimasukkan ke ctx "participant_id"):
 PUT    /api/participant/:public_id
@@ -133,10 +135,11 @@ DELETE /api/expense/:public_id/:expense_id/item/:item_id
 - **Multi-payer**: `payment` unik per (expense_id, paid_by); `PUT /api/payments/:public_id` mengganti seluruh payer expense. `GetGroupBill` mengirim `expense.payments` (participant, name, amount) untuk prefill UI.
 - **Export** (`export_service.go`): CSV via `encoding/csv` + BOM, PDF via `github.com/go-pdf/fpdf`. Gate Premium hybrid (bill premium ATAU viewer premium); route pakai `ApiKeyAuthMiddleware`. Tidak ada migration.
 - **Premium** = `users.role = 'PREMIUM'` (case-insensitive, dibaca dinamis dari DB — bukan dari isi token/JWT). Upgrade manual: `UPDATE users SET role='PREMIUM' WHERE email='...'`; rollback ke `'USER'`. `/api/me` menghitung `is_premium` dari role ini, jadi tidak perlu login ulang setelah upgrade.
+- **Settings** (`/api/me/settings`, tabel `user_settings.preferences` JSONB): `theme` + `date_format` boleh untuk semua user; `default_currency`, `favorite_currencies`, `default_bill_type`, `default_tax_percent`, `default_service_percent`, `favorite_categories`, `export_format`, `reminder_include_amount`, `reminder_tone` premium-only. GET user free mengembalikan `theme`/`date_format` tersimpan + default field premium. `default_tax_percent`/`default_service_percent` adalah persen 0–100 (bukan nominal); `reminder_*` hanya mengubah teks pesan wa.me (tidak ada scheduler).
 - **Free/Premium guardrails** (`internal/service/bill_access.go`): premium = role `PREMIUM` milik `bill.created_by` (dinamis, login saja bukan premium). Group free max 5 peserta & 15 expense; goal free max 5 peserta; split tanpa gate. Expired/closed → read-only untuk Free. `GetGroupBillRs`/`GetSplitBillRs` mengirim `plan`, `read_only`, `viewer_is_premium`, `limits`, `usage`. Guard ada di expense/participant/payment/join/goal service; pesan error 400 dipakai frontend (apiFetch parse envelope).
 - `ListMyBills`: goal mengirim `target_amount` + `collected_amount` (string), `my_net=null`; kind dari `bill.kind`; semua item mengirim `plan`, `read_only`, `expired_at` (badge dashboard).
 - **Kontrak tulis uang**: frontend wajib mengirim string major sesuai scale (`toBackendMajor`), bukan minor-int. `money.FromString` membaca major ("10.50" USD = 1050). Audit data USD/EUR lama ada di `db/audits/`.
-- DDL manual: `db/migrations/0001_patungan.up.sql`, `0002_settlement_payment.up.sql`, `0003_auth_backfill.up.sql` (wajib dijalankan sebelum deploy; tidak ada auto-migrate).
+- DDL manual: `db/migrations/0001_patungan.up.sql`, `0002_settlement_payment.up.sql`, `0003_auth_backfill.up.sql`, `0004_user_settings.up.sql` (wajib dijalankan sebelum deploy; tidak ada auto-migrate).
 - `AuthAnon`: wajib header `X-Anonymous-Id` UUID valid; cari/buat `User{role:ANONYMOUS}`; JWT HS256 `user_id, role`, exp 30 hari. `jwtSecret` di-inject dari `cfg.JWTSecret` via `router.RegisterRoutes(r, db, cfg)`.
 - Identitas create bill: route create memakai `ApiKeyAuthMiddleware` (`X-API-Key`) -> context `auth_user_id`/`auth_role`. `bill.created_by` terisi dengan benar; guest (tanpa key) tetap boleh. Backfill `0003_auth_backfill` memperbaiki data lama.
 - **Auth Google**: `POST /auth/google` verifikasi ID token (aud=`GOOGLE_CLIENT_ID`, iss Google, email_verified) pakai JWKS manual (`google_verifier.go`). User anon di device di-upgrade (bukan merge) bila akun Google belum ada; akun Google existing dipakai apa adanya. Role Google baru = `USER` (bukan Premium).

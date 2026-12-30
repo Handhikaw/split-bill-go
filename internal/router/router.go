@@ -24,6 +24,7 @@ func RegisterRoutes(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 	userRepo := repository.NewUserRepository(db)
 	goalRepo := repository.NewGoalRepository(db)
 	settlementRepo := repository.NewSettlementPaymentRepository(db)
+	userSettingsRepo := repository.NewUserSettingsRepository(db)
 
 	activityService := service.NewActivityService(activityRepo, billRepo, participantRepo)
 	billService := service.NewBillService(billRepo, expenseRepo, participantRepo, paymentRepo, goalRepo, settlementRepo, activityService, db)
@@ -34,6 +35,7 @@ func RegisterRoutes(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 	goalService := service.NewGoalService(goalRepo, billRepo, participantRepo, activityService, db)
 	settlementService := service.NewSettlementService(settlementRepo, billRepo, participantRepo, activityService, db)
 	exportService := service.NewExportService(billRepo, billService, goalService)
+	settingsService := service.NewSettingsService(userSettingsRepo, db)
 
 	billHandler := handler.NewBillHandler(billService)
 	activityHandler := handler.NewActivityHandler(activityService)
@@ -44,6 +46,7 @@ func RegisterRoutes(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 	goalHandler := handler.NewGoalHandler(goalService)
 	settlementHandler := handler.NewSettlementHandler(settlementService)
 	exportHandler := handler.NewExportHandler(exportService)
+	settingsHandler := handler.NewSettingsHandler(settingsService)
 
 	apiKeyAuth := middleware.ApiKeyAuthMiddleware(cfg.JWTSecret)
 
@@ -76,6 +79,8 @@ func RegisterRoutes(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 		api.POST("/auth/anonymous", userHandler.AuthAnon)
 		api.POST("/auth/google", apiKeyAuth, userHandler.AuthGoogle)
 		api.GET("/me", apiKeyAuth, userHandler.Me)
+		api.GET("/me/settings", apiKeyAuth, settingsHandler.Get)
+		api.PUT("/me/settings", apiKeyAuth, settingsHandler.Update)
 
 		api.GET("/me/bills", apiKeyAuth, billHandler.GetMyBills)
 

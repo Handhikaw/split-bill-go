@@ -36,6 +36,14 @@ func NewUnauthorized(msg string) *ApiError {
 	}
 }
 
+func NewForbidden(msg string) *ApiError {
+	return &ApiError{
+		Code:       "FORBIDDEN",
+		Message:    msg,
+		HttpStatus: http.StatusForbidden,
+	}
+}
+
 func NewNotImplemented(msg string) *ApiError {
 	return &ApiError{
 		Code:       "NOT_IMPLEMENTED",
