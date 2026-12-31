@@ -83,6 +83,7 @@ func RegisterRoutes(r *gin.Engine, db *gorm.DB, cfg *config.Config) {
 		api.PUT("/me/settings", apiKeyAuth, settingsHandler.Update)
 
 		api.GET("/me/bills", apiKeyAuth, billHandler.GetMyBills)
+		api.DELETE("/bills/:public_id", apiKeyAuth, billHandler.DeleteBill)
 
 		participant := api.Group("/participant")
 		participant.Use(middleware.ParticipantMiddleware(), apiKeyAuth)

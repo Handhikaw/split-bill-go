@@ -20,4 +20,7 @@ type MyBillItem struct {
 	ReadOnly        bool       `json:"read_only"`
 	ExpiredAt       *time.Time `json:"expired_at,omitempty"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	// Aksi hapus: owner boleh hard delete, peserta non-owner boleh unbind.
+	CanDelete bool `json:"can_delete"`
+	CanUnbind bool `json:"can_unbind"`
 }

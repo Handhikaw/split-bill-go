@@ -139,3 +139,20 @@ func (h *BillHandler) GetMyBills(c *gin.Context) {
 
 	c.JSON(http.StatusOK, model.Success(res))
 }
+
+// DeleteBill: owner -> hapus permanen; peserta non-owner -> unbind dari bill.
+func (h *BillHandler) DeleteBill(c *gin.Context) {
+	userID, ok := middleware.AuthUserID(c)
+	if !ok || userID == nil {
+		_ = c.Error(model.NewUnauthorized("login dulu"))
+		return
+	}
+
+	action, err := h.billService.DeleteBill(c.Param("public_id"), *userID)
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, model.Success(map[string]string{"action": action}))
+}

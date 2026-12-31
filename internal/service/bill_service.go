@@ -12,4 +12,7 @@ type BillService interface {
 	GetGroupBill(publicID string, viewerUserID *int64) (dto.GetGroupBillRs, error)
 	// ListMyBills: bill yang saya buat ATAU saya ikuti, terbaru dulu.
 	ListMyBills(userID int64, limit int) ([]dto.MyBillItem, error)
+	// DeleteBill: owner -> hard delete; non-owner peserta -> unbind user_id.
+	// Mengembalikan aksi: "deleted" atau "unbound".
+	DeleteBill(publicID string, actorUserID int64) (string, error)
 }

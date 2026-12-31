@@ -690,12 +690,23 @@ func (s *billServiceImpl) ListMyBills(userID int64, limit int) ([]dto.MyBillItem
 		return nil, model.NewInternalError("Database error")
 	}
 
+	// Bill yang terhubung lewat participant.user_id (untuk can_unbind).
+	var linkedIDs []int64
+	if err := s.db.Table("participant").Where("user_id = ?", userID).Pluck("bill_id", &linkedIDs).Error; err != nil {
+		return nil, model.NewInternalError("Database error")
+	}
+	linked := make(map[int64]bool, len(linkedIDs))
+	for _, id := range linkedIDs {
+		linked[id] = true
+	}
+
 	items := make([]dto.MyBillItem, 0, len(bills))
 	for _, bill := range bills {
 		summary, err := s.summarizeBillForUser(bill, userID)
 		if err != nil {
 			return nil, err
 		}
+		isOwner := bill.CreatedBy != nil && *bill.CreatedBy == userID
 		items = append(items, dto.MyBillItem{
 			PublicID:        bill.PublicID,
 			Kind:            summary.kind,
@@ -711,9 +722,90 @@ func (s *billServiceImpl) ListMyBills(userID int64, limit int) ([]dto.MyBillItem
 			ReadOnly:        summary.readOnly,
 			ExpiredAt:       summary.expiredAt,
 			UpdatedAt:       summary.updated,
+			CanDelete:       isOwner,
+			CanUnbind:       !isOwner && linked[bill.ID],
 		})
 	}
 	return items, nil
+}
+
+// DeleteBill implements [BillService].
+// Owner -> hard delete seluruh data bill dalam 1 transaksi.
+// Non-owner peserta -> unbind (participant.user_id = NULL); bill tetap utuh.
+func (s *billServiceImpl) DeleteBill(publicID string, actorUserID int64) (string, error) {
+	var bill entity.Bill
+	if err := s.db.Where("public_id = ?", publicID).First(&bill).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", model.NewNotFound("Tagihan tidak ditemukan")
+		}
+		return "", model.NewInternalError("Database error")
+	}
+
+	// Owner -> hard delete.
+	if bill.CreatedBy != nil && *bill.CreatedBy == actorUserID {
+		if err := s.hardDeleteBill(bill.ID); err != nil {
+			return "", err
+		}
+		return "deleted", nil
+	}
+
+	// Bukan owner -> unbind diri dari bill (bill tetap ada untuk peserta lain).
+	res := s.db.Model(&entity.Participant{}).
+		Where("bill_id = ? AND user_id = ?", bill.ID, actorUserID).
+		Update("user_id", nil)
+	if res.Error != nil {
+		return "", model.NewInternalError("Database error")
+	}
+	if res.RowsAffected == 0 {
+		return "", model.NewNotFound("Tagihan tidak ditemukan")
+	}
+	return "unbound", nil
+}
+
+func (s *billServiceImpl) hardDeleteBill(billID int64) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		expenseIDs := tx.Model(&entity.Expense{}).Select("id").Where("bill_id = ?", billID)
+		itemIDs := tx.Model(&entity.ExpenseItem{}).Select("id").Where("expense_id IN (?)", expenseIDs)
+
+		if err := tx.Where("item_id IN (?)", itemIDs).Delete(&entity.ExpenseItemParticipant{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("expense_id IN (?)", expenseIDs).Delete(&entity.ExpenseItem{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("expense_id IN (?)", expenseIDs).Delete(&entity.ExpenseParticipant{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.Payment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.SettledDebt{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.Expense{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.ActivityLog{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.SettlementPayment{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.Contribution{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.GoalBill{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("bill_id = ?", billID).Delete(&entity.Participant{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", billID).Delete(&entity.Bill{}).Error
+	})
+	if err != nil {
+		return model.NewInternalError("Gagal menghapus tagihan")
+	}
+	return nil
 }
 
 type myBillSummary struct {
