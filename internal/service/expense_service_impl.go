@@ -116,10 +116,20 @@ func (s *expenseServiceImpl) CreateExpense(req dto.CreateExpenseRq) (dto.CreateE
 		return dto.CreateExpenseRs{}, model.NewBadRequest("created_by is not a participant of this bill")
 	}
 
+	expenseDate := todayExpenseDate()
+	if req.Date != nil && strings.TrimSpace(*req.Date) != "" {
+		parsed, err := parseExpenseDate(*req.Date)
+		if err != nil {
+			return dto.CreateExpenseRs{}, err
+		}
+		expenseDate = parsed
+	}
+
 	expense := entity.Expense{
 		BillID:     bill.ID,
 		Title:      req.Title,
 		Type:       req.Type,
+		Date:       expenseDate,
 		Amount:     amount.Amount,
 		CategoryID: req.CategoryID,
 		CreatedBy:  &req.CreatedBy,
@@ -173,6 +183,7 @@ func (s *expenseServiceImpl) CreateExpense(req dto.CreateExpenseRq) (dto.CreateE
 		ID:           expense.ID,
 		Title:        expense.Title,
 		Type:         expense.Type,
+		Date:         formatExpenseDate(expense.Date),
 		Amount:       amount.String(),
 		CategoryID:   expense.CategoryID,
 		CreatedBy:    expense.CreatedBy,
@@ -227,6 +238,13 @@ func (s *expenseServiceImpl) UpdateExpense(publicID string, expenseID int64, par
 
 		if req.Title != nil {
 			updatedExpense.Title = *req.Title
+		}
+		if req.Date != nil {
+			date, err := parseExpenseDate(*req.Date)
+			if err != nil {
+				return err
+			}
+			updatedExpense.Date = date
 		}
 		if req.Amount != nil {
 			if updatedExpense.Type == "SIMPLE" {
@@ -369,6 +387,7 @@ func (s *expenseServiceImpl) UpdateExpense(publicID string, expenseID int64, par
 	return dto.UpdateExpenseRs{
 		Title:        updatedExpense.Title,
 		Type:         updatedExpense.Type,
+		Date:         formatExpenseDate(updatedExpense.Date),
 		Amount:       money.New(updatedExpense.Amount, currency).String(),
 		Tax:          money.New(updatedExpense.Tax, currency).String(),
 		Discount:     money.New(updatedExpense.Discount, currency).String(),

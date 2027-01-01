@@ -89,9 +89,19 @@ func (s *billServiceImpl) CreateSplitBill(req dto.CreateSpiltBillRq, actorUserID
 		CreatedBy: effectiveID,
 	}
 
+	expenseDate := todayExpenseDate()
+	if req.Date != nil && strings.TrimSpace(*req.Date) != "" {
+		parsed, err := parseExpenseDate(*req.Date)
+		if err != nil {
+			return dto.CreateSpiltBillRs{}, err
+		}
+		expenseDate = parsed
+	}
+
 	expense := &entity.Expense{
 		Title: req.Title,
 		Type:  "SPLIT_BILL",
+		Date:  expenseDate,
 	}
 
 	owner := &entity.Participant{
@@ -225,6 +235,7 @@ func (s *billServiceImpl) GetSplitBill(publicID string, viewerUserID *int64) (*d
 		Status:             bill.Status,
 		Name:               bill.Name,
 		Currency:           bill.Currency,
+		Date:               formatExpenseDate(resolvedExpenseDate(exp.Date, exp.CreatedAt)),
 		TotalAmount:        money.New(s.CalculateTotalAmount(expenses, items), bill.Currency).String(),
 		Tax:                money.New(exp.Tax, bill.Currency).String(),
 		ServiceCharge:      money.New(exp.Charge, bill.Currency).String(),
@@ -624,6 +635,7 @@ func (s *billServiceImpl) GetGroupBill(publicID string, viewerUserID *int64) (dt
 			Charge:       money.New(exp.Charge, bill.Currency).String(),
 			Category:     categoryName,
 			Created_By:   createdByName,
+			Date:         formatExpenseDate(resolvedExpenseDate(exp.Date, exp.CreatedAt)),
 			Created_At:   exp.CreatedAt,
 			Participants: expenseParticipants,
 			Payments:     expensePayments,

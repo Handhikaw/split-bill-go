@@ -5,6 +5,7 @@ import "time"
 type CreateSpiltBillRq struct {
 	Title       string  `json:"title" binding:"required"`
 	Currency    string  `json:"currency" binding:"required"`
+	Date        *string `json:"date"`
 	CreatorName *string `json:"creator_name"`
 }
 
@@ -38,6 +39,7 @@ type GetSplitBillRs struct {
 	Status             string                  `json:"status"`
 	Name               string                  `json:"name"`
 	Currency           string                  `json:"currency"`
+	Date               string                  `json:"date"`
 	TotalAmount        string                  `json:"total_amount"`
 	Tax                string                  `json:"tax"`
 	ServiceCharge      string                  `json:"service_charge"`

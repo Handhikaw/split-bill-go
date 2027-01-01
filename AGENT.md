@@ -107,7 +107,7 @@ DELETE /api/expense/:public_id/:expense_id/item/:item_id
 | `GoalBill` | `goal_bill` | 1:1 `bill_id` (unique), `target_amount int64`, `description?` |
 | `Contribution` | `contribution` | `bill_id`, `participant_id`, `amount int64`, `note?`, `paid_at` — ledger uang sudah diterima |
 | `SettlementPayment` | `settlement_payment` | `bill_id`, `from/to_participant_id`, `amount int64`, `note?`, `paid_at` — ledger transfer debitur→kreditur (mark-as-paid) |
-| `Expense` | `expense` | `bill_id`, `type` (`SPLIT_BILL`/grup), `amount/tax/discount/charge int64`, `category_id?`, `created_by(participant)` |
+| `Expense` | `expense` | `bill_id`, `type` (`SPLIT_BILL`/grup), `date` (date-only yyyy-mm-dd), `amount/tax/discount/charge int64`, `category_id?`, `created_by(participant)` |
 | `ExpenseItem` | `expense_item` | `expense_id`, `name`, `quantity`, `price int64` |
 | `Participant` | `participant` | `bill_id`, `name`, `user_id?`, `is_owner` |
 | `ExpenseParticipant` | `expense_participant` | `expense_id, participant_id, share_amount, share_type` |
@@ -139,7 +139,7 @@ DELETE /api/expense/:public_id/:expense_id/item/:item_id
 - **Free/Premium guardrails** (`internal/service/bill_access.go`): premium = role `PREMIUM` milik `bill.created_by` (dinamis, login saja bukan premium). Group free max 5 peserta & 15 expense; goal free max 5 peserta; split tanpa gate. Expired/closed → read-only untuk Free. `GetGroupBillRs`/`GetSplitBillRs` mengirim `plan`, `read_only`, `viewer_is_premium`, `limits`, `usage`. Guard ada di expense/participant/payment/join/goal service; pesan error 400 dipakai frontend (apiFetch parse envelope).
 - `ListMyBills`: goal mengirim `target_amount` + `collected_amount` (string), `my_net=null`; kind dari `bill.kind`; semua item mengirim `plan`, `read_only`, `expired_at` (badge dashboard).
 - **Kontrak tulis uang**: frontend wajib mengirim string major sesuai scale (`toBackendMajor`), bukan minor-int. `money.FromString` membaca major ("10.50" USD = 1050). Audit data USD/EUR lama ada di `db/audits/`.
-- DDL manual: `db/migrations/0001_patungan.up.sql`, `0002_settlement_payment.up.sql`, `0003_auth_backfill.up.sql`, `0004_user_settings.up.sql` (wajib dijalankan sebelum deploy; tidak ada auto-migrate).
+- DDL manual: `db/migrations/0001_patungan.up.sql`, `0002_settlement_payment.up.sql`, `0003_auth_backfill.up.sql`, `0004_user_settings.up.sql`, `0005_expense_date.up.sql` (wajib dijalankan sebelum deploy; tidak ada auto-migrate). `expense.date` diisi dari request `date` (yyyy-mm-dd), default hari ini saat create, fallback `created_at::date` untuk data lama; `POST /api/expense`, `PATCH /api/expense/:public_id/:expense_id`, `POST /api/split-bills` menerima `date`; response expense/split bill mengirim `date`.
 - `AuthAnon`: wajib header `X-Anonymous-Id` UUID valid; cari/buat `User{role:ANONYMOUS}`; JWT HS256 `user_id, role`, exp 30 hari. `jwtSecret` di-inject dari `cfg.JWTSecret` via `router.RegisterRoutes(r, db, cfg)`.
 - Identitas create bill: route create memakai `ApiKeyAuthMiddleware` (`X-API-Key`) -> context `auth_user_id`/`auth_role`. `bill.created_by` terisi dengan benar; guest (tanpa key) tetap boleh. Backfill `0003_auth_backfill` memperbaiki data lama.
 - **Auth Google**: `POST /auth/google` verifikasi ID token (aud=`GOOGLE_CLIENT_ID`, iss Google, email_verified) pakai JWKS manual (`google_verifier.go`). User anon di device di-upgrade (bukan merge) bila akun Google belum ada; akun Google existing dipakai apa adanya. Role Google baru = `USER` (bukan Premium).

@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS idx_expense_date;
+ALTER TABLE expense DROP COLUMN IF EXISTS date;

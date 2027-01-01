@@ -6,6 +6,7 @@ type CreateExpenseRq struct {
 	PublicID     string  `json:"public_id" validate:"required"`
 	Title        string  `json:"title" validate:"required,max=255"`
 	Type         string  `json:"type" validate:"required,max=30"`
+	Date         *string `json:"date"`
 	Amount       *string `json:"amount"`
 	CategoryID   *int64  `json:"category"`
 	CreatedBy    int64   `json:"created_by"`
@@ -16,6 +17,7 @@ type CreateExpenseRs struct {
 	ID           int64                `json:"id"`
 	Title        string               `json:"title"`
 	Type         string               `json:"type"`
+	Date         string               `json:"date"`
 	Amount       string               `json:"amount"`
 	CategoryID   *int64               `json:"category"`
 	CreatedBy    *int64               `json:"created_by"`
@@ -24,6 +26,7 @@ type CreateExpenseRs struct {
 
 type UpdateExpenseRq struct {
 	Title        *string `json:"title"`
+	Date         *string `json:"date"`
 	Amount       *string `json:"amount"`
 	Tax          *string `json:"tax"`
 	Discount     *string `json:"discount"`
@@ -36,6 +39,7 @@ type UpdateExpenseRq struct {
 type UpdateExpenseRs struct {
 	Title        string               `json:"title"`
 	Type         string               `json:"type"`
+	Date         string               `json:"date"`
 	Amount       string               `json:"amount"`
 	Tax          string               `json:"tax"`
 	Discount     string               `json:"discount"`
@@ -103,6 +107,7 @@ type Expense struct {
 	Charge       string               `json:"charge"`
 	Category     string               `json:"category"`   // category name
 	Created_By   string               `json:"created_by"` // participant name
+	Date         string               `json:"date"`
 	Created_At   time.Time            `json:"created_at"`
 	Participants []ExpenseParticipant `json:"participants"`
 	Payments     []ExpensePayment     `json:"payments"`

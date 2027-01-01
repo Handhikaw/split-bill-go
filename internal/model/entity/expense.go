@@ -9,6 +9,7 @@ type Expense struct {
 	BillID     int64     `gorm:"column:bill_id;not null"`
 	Title      string    `gorm:"column:title;size:150;not null"`
 	Type       string    `gorm:"column:type;size:30;not null"`
+	Date       time.Time `gorm:"column:date;type:date;not null"`
 	Amount     int64     `gorm:"column:amount"`
 	Tax        int64     `gorm:"column:tax"`
 	Discount   int64     `gorm:"column:discount"`
