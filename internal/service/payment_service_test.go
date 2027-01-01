@@ -7,6 +7,7 @@ import (
 	"github.com/harkandavez/split-bill-go/internal/helper/engine"
 	"github.com/harkandavez/split-bill-go/internal/model/dto"
 	"github.com/harkandavez/split-bill-go/internal/model/entity"
+	"github.com/harkandavez/split-bill-go/internal/repository"
 	"github.com/harkandavez/split-bill-go/internal/service"
 	"gorm.io/gorm"
 )
@@ -61,6 +62,18 @@ func (s *stubParticipantRepo) UpsertParticipantShare(tx *gorm.DB, ep *entity.Exp
 }
 func (s *stubParticipantRepo) GetParticipants(billId int64) ([]entity.Participant, error) {
 	return nil, nil
+}
+
+type stubExpenseRepo struct {
+	repository.ExpenseRepository
+	expense *entity.Expense
+}
+
+func (s *stubExpenseRepo) FindExpenseByID(tx *gorm.DB, expenseID int64) (*entity.Expense, error) {
+	if s.expense == nil || s.expense.ID != expenseID {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return s.expense, nil
 }
 
 type stubPaymentRepo struct {
@@ -136,7 +149,7 @@ func paymentSvc(payments []entity.Payment) (service.PaymentService, *stubPayment
 		payRepo,
 		&stubBillRepo{bill: testBill()},
 		&stubParticipantRepo{members: map[int64]bool{23: true, 24: true}},
-		nil,
+		&stubExpenseRepo{expense: &entity.Expense{ID: 17, BillID: 8, Amount: 750000}},
 		nil,
 	)
 	return svc, payRepo
@@ -232,6 +245,22 @@ func TestProcessPayment_UpsertSamePayer(t *testing.T) {
 	}
 	if len(payRepo.payments) != 1 || payRepo.payments[0].Amount != 750000 {
 		t.Errorf("expected single updated row, got %+v", payRepo.payments)
+	}
+}
+
+func TestProcessPayment_AmountMismatch(t *testing.T) {
+	svc, payRepo := paymentSvc(nil)
+
+	err := svc.ProcessPayment("bill8", dto.PaymentRq{
+		ExpenseID:     17,
+		ParticipantID: 23,
+		Amount:        "700000",
+	})
+	if err == nil || err.Error() != "nominal pembayaran harus sama dengan total pengeluaran" {
+		t.Fatalf("expected amount mismatch error, got %v", err)
+	}
+	if len(payRepo.payments) != 0 {
+		t.Errorf("payment rows must be untouched, got %+v", payRepo.payments)
 	}
 }
 

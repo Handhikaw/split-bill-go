@@ -64,12 +64,28 @@ func (p *paymentServiceImpl) ProcessPayment(publicID string, req dto.PaymentRq) 
 		return model.NewBadRequest("participant_id is not a participant of this bill")
 	}
 
+	expense, err := p.repoExpense.FindExpenseByID(p.db, req.ExpenseID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return model.NewNotFound("Expense not found")
+		}
+		return model.NewInternalError("Database error")
+	}
+	if expense.BillID != bill.ID {
+		return model.NewNotFound("Expense not found in this bill")
+	}
+
 	amount, err := money.FromString(req.Amount, bill.Currency)
 	if err != nil {
 		return model.NewBadRequest(fmt.Sprintf("invalid amount format: %v", err))
 	}
 	if !amount.IsPositive() {
 		return model.NewBadRequest("amount must be greater than zero")
+	}
+	// Satu expense dibayar penuh oleh satu payer; nominal wajib sama
+	// dengan total expense supaya tidak ada uang yang hilang dari hitungan.
+	if amount.Amount != expense.Amount {
+		return model.NewBadRequest("nominal pembayaran harus sama dengan total pengeluaran")
 	}
 
 	payment := entity.Payment{
@@ -170,6 +186,15 @@ func (p *paymentServiceImpl) ReplaceExpensePayments(
 			Amount:    amount.Amount,
 			PaidAt:    time.Now(),
 		})
+	}
+
+	// Total seluruh pembayar wajib menutup penuh expense.
+	var total int64
+	for _, pay := range payments {
+		total += pay.Amount
+	}
+	if total != expense.Amount {
+		return model.NewBadRequest("total pembayaran harus sama dengan total pengeluaran")
 	}
 
 	if err := p.repo.ReplaceExpensePayments(bill.ID, req.ExpenseID, payments); err != nil {
